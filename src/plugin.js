@@ -35,6 +35,7 @@ let useRef;
 let useCallback;
 let useMemo;
 let ChatBoundary;
+let OverlayBoundary;
 let workbenchOpen = false;
 const workbenchListeners = new Set();
 const NS = 'gisWorkbench';
@@ -230,6 +231,10 @@ const zh = {
   'chat.subtitle': '当前会话 · 地图交互',
   'chat.collapse': '收起对话面板',
   'chat.unavailable': '右侧对话暂不可用',
+  'overlay.failed': '地图界面异常，已就地拦截',
+  'overlay.failedHint': '会话没有被替换，可重试渲染或直接退出工作台。',
+  'overlay.retry': '重新渲染',
+  'overlay.exit': '退出工作台',
   'chat.noSession': '选择一个会话后即可开始对话',
   'layers.title': '图层',
   'layers.emptyTitle': '暂无图层',
@@ -442,6 +447,10 @@ const en = {
   'chat.subtitle': 'Current session · map controls',
   'chat.collapse': 'Collapse the conversation panel',
   'chat.unavailable': 'The conversation panel is unavailable',
+  'overlay.failed': 'The map UI failed here instead of above',
+  'overlay.failedHint': 'Your session was not replaced; re-render the workbench or leave it.',
+  'overlay.retry': 'Re-render',
+  'overlay.exit': 'Leave workbench',
   'chat.noSession': 'Select a session to start a conversation',
   'layers.title': 'Layers',
   'layers.emptyTitle': 'No layers yet',
@@ -3686,12 +3695,26 @@ function WorkbenchOverlay({ runtime, t }) {
       setRight(0);
       return undefined;
     }
-    const measure = () => setRight(Math.max(0, Math.round(column.getBoundingClientRect().width)));
+    // The right column is a track: its own width can be 0 while its occupant still
+    // paints a panel over the centre. Measure whichever is wider so the overlay
+    // never covers the conversation panel it is meant to expose.
+    const measure = () => {
+      if (!column.isConnected) return;
+      let width = Math.round(column.getBoundingClientRect().width);
+      const panel = column.firstElementChild;
+      if (panel && typeof panel.getBoundingClientRect === 'function') {
+        const panelWidth = Math.round(panel.getBoundingClientRect().width);
+        if (Number.isFinite(panelWidth) && panelWidth > width) width = panelWidth;
+      }
+      setRight(Math.max(0, width));
+    };
     measure();
     let observer;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(measure);
       observer.observe(column);
+      const panel = column.firstElementChild;
+      if (panel) observer.observe(panel);
     }
     window.addEventListener('resize', measure);
     return () => {
@@ -3700,13 +3723,38 @@ function WorkbenchOverlay({ runtime, t }) {
     };
   }, [open]);
 
+  // The workbench belongs to the session it was entered from. Following another
+  // on-screen session would leave this session's conversation tab orphaned.
+  useEffect(() => {
+    if (!open) return undefined;
+    const sidebar = runtime.sidebarRight;
+    const mounted = sidebar && sidebar.mounted;
+    if (!mounted || typeof mounted.subscribe !== 'function') return undefined;
+    const check = () => {
+      if (!workbenchOpen || !activeAnchorSessionId) return;
+      const onScreen = mounted.getSnapshot ? mounted.getSnapshot() : undefined;
+      if (onScreen && onScreen !== activeAnchorSessionId && onScreen !== activeMapSessionId) {
+        exitWorkbench(runtime);
+      }
+    };
+    const unsubscribe = mounted.subscribe(check);
+    return unsubscribe;
+  }, [open, runtime]);
+
+  // Teardown belt: if the overlay entry is removed (plugin reload, profile swap),
+  // reset the module-level flag and release the conversation tab it left behind.
+  useEffect(() => () => {
+    if (workbenchOpen) setWorkbenchOpen(false);
+    closeChat(runtime, activeAnchorSessionId || activeMapSessionId);
+  }, [runtime]);
+
   if (!open) return null;
   return h('div', {
     className: 'gis-overlay',
     style: { right: right + 'px' },
     role: 'region',
     'aria-label': t('mode.workbench'),
-  }, h(Workbench, { runtime, t }));
+  }, h(OverlayBoundary, { t, onExit: () => exitWorkbench(runtime) }, h(Workbench, { runtime, t })));
 }
 
 function GisFixedChatView(props) {
@@ -4151,6 +4199,10 @@ function openChat(runtime, targetSessionId) {
     const mounted = sidebar.mounted && sidebar.mounted.getSnapshot ? sidebar.mounted.getSnapshot() : undefined;
     if (targetSessionId && mounted !== targetSessionId && typeof sidebar.openTabIn === 'function') {
       sidebar.openTabIn(targetSessionId, CHAT_KIND);
+      // A tab placed in another session's layout is invisible until that session is
+      // on screen; still reveal the column so the caller never ends up with a
+      // hidden conversation tab and no panel.
+      if (!sidebar.isExpanded()) sidebar.toggleExpanded();
       return true;
     }
     const tabs = sidebar.openTabs && sidebar.openTabs.getSnapshot ? sidebar.openTabs.getSnapshot() : [];
@@ -4173,13 +4225,17 @@ function openChat(runtime, targetSessionId) {
   }
 }
 
-function activateMapChat(runtime, mapSessionId) {
+function activateMapChat(runtime, mapSessionId, epoch) {
   if (!mapSessionId) return;
   const attempt = () => {
+    // `workbenchEpoch` is the guard the retry chain was missing: a session switch or
+    // a second enter/exit makes every in-flight attempt a stale write.
+    if (epoch !== undefined && epoch !== workbenchEpoch) return;
     if (!workbenchOpen || activeMapSessionId !== mapSessionId) return;
     try {
       const sidebar = runtime.sidebarRight;
       if (typeof sidebar.openTabIn === 'function') sidebar.openTabIn(mapSessionId, CHAT_KIND);
+      if (!sidebar.isExpanded()) sidebar.toggleExpanded();
     } catch (error) {
       console.warn('[gis-workbench] could not target the map session tab', error);
     }
@@ -4193,14 +4249,37 @@ function activateMapChat(runtime, mapSessionId) {
   setTimeout(attempt, 3000);
 }
 
-function closeChat(runtime) {
+/**
+ * Close every conversation tab this plugin owns, including the ones parked in a
+ * session that is no longer on screen. `openTabs` only lists the mounted session,
+ * so a tab left behind after a session switch used to survive forever.
+ */
+function chatTabsOf(runtime, sessionId) {
+  const sidebar = runtime.sidebarRight;
+  const found = new Map();
+  if (sessionId && typeof sidebar.tabsIn === 'function') {
+    try {
+      for (const tab of sidebar.tabsIn(sessionId)) {
+        if (tab && tab.kind === CHAT_KIND && tab.id) found.set(tab.id, { id: tab.id, sessionId });
+      }
+    } catch (error) {
+      console.warn('[gis-workbench] could not read the conversation tabs of the session', error);
+    }
+  }
+  const tabs = sidebar.openTabs && sidebar.openTabs.getSnapshot ? sidebar.openTabs.getSnapshot() : [];
+  for (const tab of tabs) {
+    if (tab && tab.kind === CHAT_KIND && tab.id && !found.has(tab.id)) found.set(tab.id, { id: tab.id, sessionId: undefined });
+  }
+  return [...found.values()];
+}
+
+function closeChat(runtime, sessionId) {
   try {
     const sidebar = runtime.sidebarRight;
-    const tabs = sidebar.openTabs && sidebar.openTabs.getSnapshot ? sidebar.openTabs.getSnapshot() : [];
-    for (const tab of tabs) {
-      if (tab.kind !== CHAT_KIND) continue;
+    for (const tab of chatTabsOf(runtime, sessionId)) {
       try {
-        sidebar.close(tab.id);
+        if (tab.sessionId && typeof sidebar.closeIn === 'function') sidebar.closeIn(tab.sessionId, tab.id);
+        else sidebar.close(tab.id);
       } catch (error) {
         console.warn('[gis-workbench] could not close the conversation tab', error);
       }
@@ -4247,6 +4326,16 @@ function workspaceIdOf(runtime, sessionId) {
   }
 }
 
+/**
+ * Kept for the day the conversation tab may own a dedicated session.
+ *
+ * Not wired on purpose: `sidebarRight.openTabIn(sessionId, kind)` only places a tab
+ * for a session whose store is already adopted (`actionsFor`), so a session nobody
+ * has opened yet silently drops the tab instead of showing the panel.
+ *
+ * The zero-width column + blank-entry failure modes are handled in
+ * `WorkbenchOverlay` and `closeChat` instead.
+ */
 async function ensureMapSession(runtime, anchorSessionId) {
   const uiWorkspace = runtime.get('uiWorkspace');
   const sessions = runtime.get('sessions');
@@ -4364,12 +4453,12 @@ async function enterWorkbench(runtime, sessionId) {
   activeAnchorSessionId = sessionId;
   activeMapSessionId = sessionId || undefined;
   setWorkbenchOpen(true);
-  ++workbenchEpoch;
+  const epoch = ++workbenchEpoch;
   if (!sessionId) {
     openChat(runtime);
     return true;
   }
-  activateMapChat(runtime, sessionId);
+  activateMapChat(runtime, sessionId, epoch);
   return true;
 }
 
@@ -4382,7 +4471,7 @@ function exitWorkbench(runtime) {
   priorRightbar = null;
   activeAnchorSessionId = undefined;
   activeMapSessionId = undefined;
-  closeChat(runtime);
+  closeChat(runtime, anchor || map);
   restoreRightbar(runtime, prior);
 }
 
@@ -4417,6 +4506,49 @@ export function createPlugin(ReactRuntime) {
     }
   };
 
+  /**
+   * The workbench owns a full-frame slot entry, and the host blanks a slot entry that
+   * throws (it renders an empty `[data-slot-error]` node instead). Without a local
+   * boundary one bad render unmounts the map for good, which reads as "the map quit
+   * and turned into the conversation". Catch it here and keep a way back.
+   */
+  OverlayBoundary = class OverlayBoundary extends React.Component {
+    constructor(props) {
+      super(props);
+      this.state = { failed: false, attempt: 0 };
+      this.retry = this.retry.bind(this);
+    }
+
+    static getDerivedStateFromError() {
+      return { failed: true };
+    }
+
+    componentDidCatch(error) {
+      console.error('[gis-workbench] workbench render failed', error);
+    }
+
+    retry() {
+      this.setState((state) => ({ failed: false, attempt: state.attempt + 1 }));
+    }
+
+    render() {
+      const t = this.props.t;
+      if (!this.state.failed) {
+        return h('div', { className: 'gis-overlay-body', 'data-gis-attempt': this.state.attempt }, this.props.children);
+      }
+      return h('div', { className: 'gis-overlay-fallback', role: 'alert' },
+        h('div', { className: 'gis-overlay-fallback-card' },
+          h('div', { className: 'gis-overlay-fallback-title' }, t('overlay.failed')),
+          h('div', { className: 'gis-overlay-fallback-hint' }, t('overlay.failedHint')),
+          h('div', { className: 'gis-overlay-fallback-actions' },
+            h('button', { type: 'button', className: 'gis-btn', onClick: this.retry }, t('overlay.retry')),
+            h('button', { type: 'button', className: 'gis-btn gis-btn-primary', onClick: this.props.onExit }, t('overlay.exit')),
+          ),
+        ),
+      );
+    }
+  };
+
   function apply(ctx) {
     ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'gis-workbench: dictionaries');
     const t = ctx.locale.bind(NS);
@@ -4447,6 +4579,39 @@ export function createPlugin(ReactRuntime) {
     } else {
       console.warn('[gis-workbench] the sidebar tab registry is unavailable; the map panel still works.');
     }
+
+    // A conversation tab with no workbench behind it is the "middle + right, two
+    // conversations, no map" state. The tab layout is persisted by the host, so it
+    // can come back after a reload while `workbenchOpen` starts at false again:
+    // reconcile by closing the orphan instead of trusting either side alone.
+    ctx.effect(() => {
+      const sidebar = ctx.sidebarRight;
+      const tabs = sidebar && sidebar.openTabs;
+      if (!tabs || typeof tabs.subscribe !== 'function') return undefined;
+      let timer;
+      const sweep = () => {
+        if (workbenchOpen) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (workbenchOpen) return;
+          closeChat({ sidebarRight: sidebar });
+        }, 400);
+      };
+      const unsubscribe = tabs.subscribe(sweep);
+      sweep();
+      return () => {
+        clearTimeout(timer);
+        unsubscribe();
+      };
+    }, 'gis-workbench: orphan conversation tab');
+
+    ctx.effect(() => () => {
+      if (workbenchOpen) setWorkbenchOpen(false);
+      activeAnchorSessionId = undefined;
+      activeMapSessionId = undefined;
+      priorRightbar = null;
+      closeChat({ sidebarRight: ctx.sidebarRight }, undefined);
+    }, 'gis-workbench: workbench state teardown');
 
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay',

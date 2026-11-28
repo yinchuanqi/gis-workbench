@@ -17,9 +17,52 @@ export const BASE_CSS = `
   border-right: 1px solid var(--dsw-alias-border-l1);
   box-shadow: 8px 0 28px rgba(0, 0, 0, 0.1);
 }
-.gis-overlay > .gis-workbench {
+.gis-overlay > .gis-workbench,
+.gis-overlay > .gis-overlay-body {
   flex: 1;
   min-width: 0;
+}
+.gis-overlay-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.gis-overlay-body > .gis-workbench {
+  flex: 1;
+  min-width: 0;
+}
+.gis-overlay-fallback {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+}
+.gis-overlay-fallback-card {
+  max-width: 380px;
+  padding: 20px 22px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-base);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+.gis-overlay-fallback-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.gis-overlay-fallback-hint {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-secondary);
+}
+.gis-overlay-fallback-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 16px;
 }
 .gis-workbench {
   --gis-map-bg: #e8ece4;
