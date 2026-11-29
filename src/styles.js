@@ -133,6 +133,43 @@ export const BASE_CSS = `
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 11%, var(--dsw-alias-bg-layer-1));
 }
 .gis-btn-primary:hover { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 17%, var(--dsw-alias-bg-layer-1)); }
+.gis-btn.is-active {
+  border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 34%, var(--dsw-alias-border-l1));
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 11%, var(--dsw-alias-bg-layer-1));
+}
+.gis-contact-pop {
+  position: absolute;
+  top: 56px;
+  right: 14px;
+  z-index: 6;
+  width: 272px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+}
+.gis-contact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.gis-contact-title { font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.gis-contact-qr {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: #fff;
+}
+.gis-contact-hint {
+  margin-top: 10px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-secondary);
+}
 .gis-btn:focus-visible, .gis-icon-btn:focus-visible, .gis-rail-btn:focus-visible,
 .gis-layer-action:focus-visible, .gis-launcher:focus-visible, .gis-chat-collapse:focus-visible,
 .gis-tool-btn:focus-visible, .gis-link-button:focus-visible {

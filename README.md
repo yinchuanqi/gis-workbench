@@ -30,6 +30,17 @@ The plugin adds:
 - 供对话调用以添加栅格图层的 Host 工具 `gis_add_layer`；
 - 客户端工具视图，把每次成功的添加图层结果应用到地图存储。
 
+## 联系 / Contact
+
+用着有问题、想提需求，或者想聊聊 GIS 与 DSH 插件本身，扫码加我微信（**focus-code**），
+备注「GIS 插件」即可。工作台顶栏的 **联系作者** 按钮里也有同一张二维码。
+
+Bugs, feature requests, or anything about GIS and DSH plugins: scan the code below
+to add **focus-code** on WeChat (mention “GIS plugin”). The same card is available
+inside the workbench, behind the **Contact** button in the top bar.
+
+<img src="assets/contact/wechat-qr.png" width="320" alt="WeChat QR code for focus-code">
+
 ## 截图 / Screenshots
 
 **Entry point — the GIS button in the Harness session header (top-right corner):**
@@ -57,7 +68,7 @@ Install from the public npm registry:
 从公共 npm 源安装：
 
 ```bash
-dsh plugin --profile web add @focus-daima/gis-workbench@0.9.12
+dsh plugin --profile web add @focus-daima/gis-workbench@0.9.13
 dsh web
 ```
 
@@ -67,7 +78,7 @@ To use an internal Nexus mirror instead, configure the scope once:
 
 ```bash
 npm config set @focus-daima:registry https://your-nexus-host/repository/frontend/
-dsh plugin --profile web add @focus-daima/gis-workbench@0.9.12
+dsh plugin --profile web add @focus-daima/gis-workbench@0.9.13
 dsh web
 ```
 
@@ -77,7 +88,7 @@ A local tarball also works:
 
 ```bash
 npm pack
-dsh plugin --profile web add ./focus-daima-gis-workbench-0.9.12.tgz
+dsh plugin --profile web add ./focus-daima-gis-workbench-0.9.13.tgz
 ```
 
 ### 兼容版本 / Compatibility

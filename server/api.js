@@ -6,6 +6,7 @@ import { API_PREFIX, MAX_CHUNK_BYTES, httpError, isTileTemplate } from './store.
 
 const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 const GLYPH_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'glyphs');
+const CONTACT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'contact');
 
 function sendJson(res, status, value) {
   const body = JSON.stringify(value);
@@ -379,6 +380,28 @@ export function createApiHandler(store) {
           sendJson(res, 200, await store.completeUpload(uploadId, body));
           return;
         }
+      }
+
+      if (segments[0] === 'contact' && segments.length === 2 && segments[1] === 'wechat-qr.png') {
+        if (method !== 'GET' && method !== 'HEAD') throw httpError(405, 'Method not allowed');
+        const contactPath = path.join(CONTACT_DIR, 'wechat-qr.png');
+        const stat = await fs.stat(contactPath).catch(() => undefined);
+        if (!stat || !stat.isFile()) {
+          res.writeHead(404, { 'cache-control': 'no-store' });
+          res.end();
+          return;
+        }
+        res.writeHead(200, {
+          'content-type': 'image/png',
+          'content-length': stat.size,
+          'cache-control': 'public, max-age=86400',
+        });
+        if (method === 'HEAD') {
+          res.end();
+          return;
+        }
+        res.end(await fs.readFile(contactPath));
+        return;
       }
 
       if (segments[0] === 'glyphs' && segments.length === 3) {
