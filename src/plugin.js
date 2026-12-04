@@ -42,8 +42,6 @@ const NS = 'gisWorkbench';
 const CHAT_KIND = 'gis-chat';
 const CHAT_ID = '@focus-daima/gis-workbench/chat';
 const TOOL_VIEW_KEY = TOOL_NAME;
-/** Contact card served by the bundle's own API route; see server/api.js. */
-const CONTACT_QR_URL = '/api/gis-workbench/contact/wechat-qr.png';
 const DEFAULT_CENTER = [104.2, 35.5];
 const DEFAULT_ZOOM = 3.4;
 function ringArea(ring) {
@@ -237,10 +235,6 @@ const zh = {
   'overlay.failedHint': '会话没有被替换，可重试渲染或直接退出工作台。',
   'overlay.retry': '重新渲染',
   'overlay.exit': '退出工作台',
-  'contact.entry': '联系作者',
-  'contact.title': '扫码加我微信',
-  'contact.hint': '用着有问题或想提需求，扫码加我（focus-code），备注「GIS 插件」。',
-  'contact.close': '关闭',
   'chat.noSession': '选择一个会话后即可开始对话',
   'layers.title': '图层',
   'layers.emptyTitle': '暂无图层',
@@ -457,10 +451,6 @@ const en = {
   'overlay.failedHint': 'Your session was not replaced; re-render the workbench or leave it.',
   'overlay.retry': 'Re-render',
   'overlay.exit': 'Leave workbench',
-  'contact.entry': 'Contact',
-  'contact.title': 'Add me on WeChat',
-  'contact.hint': 'Scan to reach focus-code (say "GIS plugin") for bugs or requests.',
-  'contact.close': 'Close',
   'chat.noSession': 'Select a session to start a conversation',
   'layers.title': 'Layers',
   'layers.emptyTitle': 'No layers yet',
@@ -3184,7 +3174,6 @@ function Workbench({ runtime, t }) {
   });
   const [layerTick, setLayerTick] = useState(0);
   const [dataOpen, setDataOpen] = useState(false);
-  const [contactOpen, setContactOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [newVectorOpen, setNewVectorOpen] = useState(false);
   const [drawTarget, setDrawTarget] = useState(null);
@@ -3553,17 +3542,6 @@ function Workbench({ runtime, t }) {
         ),
         h('button', {
           type: 'button',
-          className: 'gis-btn' + (contactOpen ? ' is-active' : ''),
-          onClick: () => setContactOpen((value) => !value),
-          title: t('contact.entry'),
-          'aria-label': t('contact.entry'),
-          'aria-expanded': contactOpen ? 'true' : 'false',
-        },
-          h(SvgIcon, { name: 'pin', size: 15 }),
-          h('span', { className: 'gis-btn-label' }, t('contact.entry')),
-        ),
-        h('button', {
-          type: 'button',
           className: 'gis-btn gis-btn-primary',
           onClick: handleExit,
           title: t('mode.exit'),
@@ -3574,29 +3552,6 @@ function Workbench({ runtime, t }) {
         ),
       ),
     ),
-    contactOpen
-      ? h('div', { className: 'gis-contact-pop', role: 'dialog', 'aria-label': t('contact.title') },
-        h('div', { className: 'gis-contact-head' },
-          h('span', { className: 'gis-contact-title' }, t('contact.title')),
-          h('button', {
-            type: 'button',
-            className: 'gis-icon-btn gis-icon-btn-sm',
-            title: t('contact.close'),
-            'aria-label': t('contact.close'),
-            onClick: () => setContactOpen(false),
-          }, h(SvgIcon, { name: 'close', size: 13 })),
-        ),
-        h('img', {
-          className: 'gis-contact-qr',
-          src: CONTACT_QR_URL,
-          alt: t('contact.title'),
-          width: 240,
-          height: 357,
-          loading: 'lazy',
-        }),
-        h('div', { className: 'gis-contact-hint' }, t('contact.hint')),
-      )
-      : null,
     h('div', { className: 'gis-main' },
       h('aside', { className: 'gis-rail', 'aria-label': t('tools.title') },
         TOOL_DEFS.map((tool) => h('button', {
